@@ -3,9 +3,17 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAdmin } from '../context/AdminContext';
 import { getInscricoes, deleteInscricao } from '../services/firestore';
 import { sendConfirmationEmail } from '../services/emailService';
-import { exportToXLSX, formatCPFDisplay, parseDateBR, calcAge } from '../utils';
-import { Search, Download, Trash2, LayoutDashboard, Mail } from 'lucide-react';
+import { exportToXLSX, formatCPFDisplay, parseDateBR, calcAge, matchesInscritoSearch } from '../utils';
+import { Search, Download, Trash2, LayoutDashboard, Mail, X } from 'lucide-react';
 import toast from 'react-hot-toast';
+
+const SEARCH_FIELDS = [
+  { value: 'all', label: 'Todos os campos', placeholder: 'Buscar por nome, e-mail, telefone ou CPF...' },
+  { value: 'nome', label: 'Nome / Sobrenome', placeholder: 'Buscar por nome ou sobrenome...' },
+  { value: 'email', label: 'E-mail', placeholder: 'Buscar por e-mail...' },
+  { value: 'telefone', label: 'Telefone', placeholder: 'Buscar por telefone (com ou sem DDD)...' },
+  { value: 'cpf', label: 'CPF', placeholder: 'Buscar por CPF (com ou sem pontuação)...' },
+];
 
 export default function AdminInscritos() {
   const { isAdmin } = useAdmin();
@@ -13,6 +21,7 @@ export default function AdminInscritos() {
   const [registros, setRegistros] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [searchField, setSearchField] = useState('all');
   const [deleting, setDeleting] = useState(null);
   const [sendingEmailId, setSendingEmailId] = useState(null);
 
@@ -30,17 +39,12 @@ export default function AdminInscritos() {
   }, [isAdmin, navigate]);
 
 
+  const activeSearchMeta = SEARCH_FIELDS.find(f => f.value === searchField) || SEARCH_FIELDS[0];
+
   const filtered = useMemo(() => {
-    const q = search.toLowerCase().trim();
-    if (!q) return registros;
-    return registros.filter(r =>
-      r.nome?.toLowerCase().includes(q) ||
-      r.cpf?.includes(q) ||
-      r.email?.toLowerCase().includes(q) ||
-      r.conjuge_nome?.toLowerCase().includes(q) ||
-      r.estado_civil?.toLowerCase().includes(q)
-    );
-  }, [registros, search]);
+    if (!search.trim()) return registros;
+    return registros.filter(r => matchesInscritoSearch(r, search, searchField));
+  }, [registros, search, searchField]);
 
   async function handleDelete(id, nome) {
     if (!confirm(`Tem certeza que deseja excluir a inscrição de "${nome}"?`)) return;
@@ -92,14 +96,37 @@ export default function AdminInscritos() {
             </p>
           </div>
           <div className="list-actions">
-            <div className="search-wrapper">
-              <Search size={16} className="search-icon" />
-              <input
-                className="search-input"
-                placeholder="Buscar por nome, CPF ou e-mail..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
+            <div className="search-group">
+              <select
+                className="search-field-select"
+                value={searchField}
+                onChange={(e) => setSearchField(e.target.value)}
+                aria-label="Filtrar busca por campo"
+              >
+                {SEARCH_FIELDS.map(f => (
+                  <option key={f.value} value={f.value}>{f.label}</option>
+                ))}
+              </select>
+              <div className="search-wrapper">
+                <Search size={16} className="search-icon" />
+                <input
+                  className="search-input"
+                  placeholder={activeSearchMeta.placeholder}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+                {search && (
+                  <button
+                    type="button"
+                    className="search-clear"
+                    onClick={() => setSearch('')}
+                    title="Limpar busca"
+                    aria-label="Limpar busca"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
             </div>
             <button
               className="btn-action btn-info"
@@ -120,6 +147,18 @@ export default function AdminInscritos() {
           <div className="empty-state">
             <p>Nenhuma inscrição encontrada.</p>
           </div>
+        ) : filtered.length === 0 ? (
+          <div className="empty-state">
+            <p>Nenhum inscrito encontrado para &ldquo;{search}&rdquo;.</p>
+            <button
+              type="button"
+              className="btn-action btn-secondary"
+              style={{ marginTop: '12px' }}
+              onClick={() => setSearch('')}
+            >
+              Limpar busca
+            </button>
+          </div>
         ) : (
           <div className="table-wrapper">
             <table className="data-table">
@@ -129,6 +168,7 @@ export default function AdminInscritos() {
                   <th>CPF</th>
                   <th>Nome</th>
                   <th>E-mail</th>
+                  <th>Telefone</th>
                   <th>Estado Civil</th>
                   <th>Data Nasc.</th>
                   <th>Idade</th>
@@ -144,6 +184,7 @@ export default function AdminInscritos() {
                     <td className="mono">{formatCPFDisplay(r.cpf)}</td>
                     <td>{r.nome}</td>
                     <td>{r.email}</td>
+                    <td className="mono">{r.telefone || '-'}</td>
                     <td>
                       <div>{r.estado_civil || '-'}</div>
                       {r.conjuge_nome && (

@@ -80,6 +80,69 @@ export function formatCPFDisplay(cpf) {
   return `${cpf.slice(0,3)}.${cpf.slice(3,6)}.${cpf.slice(6,9)}-${cpf.slice(9,11)}`;
 }
 
+/**
+ * Normaliza texto para busca: remove acentos, converte para minúsculas e colapsa espaços.
+ */
+export function normalizeSearchText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function matchesNameTokens(targetName, queryNorm) {
+  const nameNorm = normalizeSearchText(targetName);
+  if (!nameNorm || !queryNorm) return false;
+  const terms = queryNorm.split(' ').filter(Boolean);
+  return terms.every(term => nameNorm.includes(term));
+}
+
+function matchesDigits(targetValue, queryDigits) {
+  if (!queryDigits) return false;
+  return cleanCPF(targetValue).includes(queryDigits);
+}
+
+/**
+ * Verifica se um registro de inscrição corresponde à busca por nome/sobrenome,
+ * e-mail, telefone ou CPF (aceitando com ou sem pontuação/acentos).
+ */
+export function matchesInscritoSearch(registro, query, field = 'all') {
+  const rawQuery = String(query || '').trim();
+  if (!rawQuery) return true;
+
+  const qNorm = normalizeSearchText(rawQuery);
+  const qDigits = cleanCPF(rawQuery);
+  const isNumericQuery = /^[\d.\-()\s/+]+$/.test(rawQuery);
+
+  const matchNome = () =>
+    matchesNameTokens(registro.nome, qNorm) ||
+    matchesNameTokens(registro.conjuge_nome, qNorm);
+
+  const matchEmail = () =>
+    normalizeSearchText(registro.email).includes(qNorm);
+
+  const matchTelefone = () =>
+    (qDigits ? (matchesDigits(registro.telefone, qDigits) || matchesDigits(registro.conjuge_telefone, qDigits)) : false) ||
+    normalizeSearchText(registro.telefone).includes(qNorm);
+
+  const matchCpf = () =>
+    qDigits ? (matchesDigits(registro.cpf, qDigits) || matchesDigits(registro.conjuge_cpf, qDigits)) : false;
+
+  if (field === 'nome') return matchNome();
+  if (field === 'email') return matchEmail();
+  if (field === 'telefone') return matchTelefone();
+  if (field === 'cpf') return matchCpf();
+
+  return (
+    matchNome() ||
+    matchEmail() ||
+    (isNumericQuery && qDigits ? (matchTelefone() || matchCpf()) : false) ||
+    (!isNumericQuery && normalizeSearchText(registro.estado_civil).includes(qNorm))
+  );
+}
+
 export async function exportToXLSX(registros) {
   const XLSX = await import('xlsx');
 
